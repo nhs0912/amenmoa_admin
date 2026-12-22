@@ -69,7 +69,18 @@ function preciseTime(n: number) {
     .map((x) => String(x).padStart(2, "0"))
     .join(":");
 }
+const providerNames: Record<string, string> = {
+  email: "이메일 로그인",
+  kakao: "카카오",
+  google: "Google",
+  "custom:line": "LINE",
+  line: "LINE",
+  apple: "Apple",
+};
 type Row = {
+  email?: string | null;
+  contactEmail?: string | null;
+  providers?: string[];
   id: string;
   label: string;
   detail: string | number;
@@ -204,7 +215,8 @@ async function load(i = tab.value, p = 0, remove = false) {
         "?page=" +
         p +
         "&q=" +
-        encodeURIComponent(query.value),
+        encodeURIComponent(query.value) +
+        (i === 1 ? "&identities=true" : ""),
     );
     signed.value = true;
   } catch (e) {
@@ -436,8 +448,7 @@ auth.onAuthStateChange((event) => {
             <div class="ranking" v-for="r in rankings">
               <strong :class="{ medal: r.placement <= 3 }">{{
                 r.placement
-              }}</strong
-              ><span>@{{ r.nickname }}</span
+              }}</strong><span>@{{ r.nickname }}</span
               ><strong>{{
                 metric === "time"
                   ? preciseTime(r.score)
@@ -512,7 +523,7 @@ auth.onAuthStateChange((event) => {
             <form v-if="tab" class="line" @submit.prevent="load()">
               <input
                 aria-label="검색"
-                placeholder="검색어 입력"
+                :placeholder="tab === 1 ? '사용자 이름 검색' : '검색어 입력'"
                 maxlength="120"
                 v-model="query"
               /><button class="green" :disabled="busy">검색</button>
@@ -520,37 +531,78 @@ auth.onAuthStateChange((event) => {
             <p v-if="!busy && !rows.length && !error">
               표시할 항목이 없습니다.
             </p>
-            <div
-              class="row"
-              v-for="r in rows.slice(0, tab ? 20 : 5)"
-              :key="r.id"
-            >
-              <strong>{{ tab < 2 ? "@" : "" }}{{ r.label }}</strong
-              ><span>{{
-                tab === 3
-                  ? r.detail + "명"
-                  : tab === 4
-                    ? "관리자 #" + r.detail
-                    : tab === 2
-                      ? "@" + r.detail
-                      : r.detail === "ADMIN"
-                        ? "관리자"
-                        : "일반 회원"
-              }}</span
-              ><small>{{ r.dateText }}</small
-              ><button
-                v-if="tab === 2 || tab === 3"
-                :disabled="busy"
-                @click="
-                  target = r;
-                  confirmName = '';
-                  dialog?.showModal();
-                "
-                aria-label="삭제"
+            <div v-if="tab === 1" class="members">
+              <small
+                >로그인 방식은 마지막으로 동기화된 계정 정보 기준입니다.</small
               >
-                <Trash2 />
-              </button>
+              <article
+                class="member"
+                v-for="r in rows.slice(0, 20)"
+                :key="r.id"
+              >
+                <div>
+                  <strong>@{{ r.label }}</strong>
+                  <small v-if="r.detail === 'ADMIN'" class="admin-role"
+                    >관리자</small
+                  >
+                  <div v-if="r.email" class="address">{{ r.email }}</div>
+                  <div
+                    v-if="r.contactEmail && r.contactEmail !== r.email"
+                    class="address"
+                  >
+                    연락처 · {{ r.contactEmail }}
+                  </div>
+                  <small v-if="!r.email && !r.contactEmail"
+                    >이메일 미등록</small
+                  >
+                </div>
+                <div class="providers">
+                  <span
+                    v-for="provider in r.providers"
+                    :key="provider"
+                    class="badge"
+                    :data-method="provider"
+                    >{{ providerNames[provider] ?? provider
+                    }}{{ provider === "email" ? "" : " 연동" }}</span
+                  >
+                  <small v-if="!r.providers?.length">로그인 방식 미확인</small>
+                </div>
+                <small>가입일 {{ r.dateText }}</small>
+              </article>
             </div>
+            <template v-else>
+              <div
+                class="row"
+                v-for="r in rows.slice(0, tab ? 20 : 5)"
+                :key="r.id"
+              >
+                <strong>{{ tab < 2 ? "@" : "" }}{{ r.label }}</strong
+                ><span>{{
+                  tab === 3
+                    ? r.detail + "명"
+                    : tab === 4
+                      ? "관리자 #" + r.detail
+                      : tab === 2
+                        ? "@" + r.detail
+                        : r.detail === "ADMIN"
+                          ? "관리자"
+                          : "일반 회원"
+                }}</span
+                ><small>{{ r.dateText }}</small
+                ><button
+                  v-if="tab === 2 || tab === 3"
+                  :disabled="busy"
+                  @click="
+                    target = r;
+                    confirmName = '';
+                    dialog?.showModal();
+                  "
+                  aria-label="삭제"
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            </template>
             <div class="line" v-if="tab">
               <button :disabled="!page || busy" @click="load(tab, page - 1)">
                 이전</button

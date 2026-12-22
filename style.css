@@ -425,3 +425,60 @@ code {
   font-size: 13px;
   user-select: all;
 }
+.member {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  gap: 18px;
+  border-top: 1px solid var(--border);
+  padding: 20px 0;
+  overflow-wrap: anywhere;
+}
+.members > small {
+  display: block;
+  margin: 4px 0 15px;
+}
+.address {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 4px;
+  user-select: all;
+}
+.admin-role {
+  margin-left: 10px;
+}
+.providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.badge {
+  padding: 5px 10px;
+  background: var(--soft);
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.badge[data-method="kakao"] {
+  background: #ffed87;
+  color: #402c12;
+}
+.badge[data-method="google"] {
+  background: #e3edff;
+  color: #244a86;
+}
+.badge[data-method="apple"] {
+  background: #303539;
+  color: #fff;
+}
+.badge[data-method="custom:line"],
+.badge[data-method="line"] {
+  background: #cef6da;
+  color: #0c663f;
+}
+@media (max-width: 900px) {
+  .member {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    padding: 16px 0;
+  }
+}
