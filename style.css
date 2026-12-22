@@ -362,3 +362,66 @@ b {
     font-size: 16px;
   }
 }
+.filters,
+.switches,
+.ranking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.filters {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.filters input {
+  max-width: 360px;
+}
+.switches {
+  border-radius: 14px;
+  background: var(--soft);
+  padding: 4px;
+  gap: 2px;
+}
+.switches button {
+  font-size: 14px;
+  padding: 10px;
+}
+.switches [aria-pressed="true"] {
+  color: white;
+  background: #165735;
+}
+.ranking,
+details {
+  padding: 15px 0;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ranking strong:first-child {
+  min-width: 35px;
+  text-align: center;
+  padding: 4px;
+  border-radius: 10px;
+}
+.medal {
+  background: var(--soft);
+  color: var(--ink);
+}
+.ranking strong:last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+summary {
+  cursor: pointer;
+  line-height: 1.9;
+}
+summary strong {
+  color: #bd523d;
+  background: #fff0e6;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+code {
+  font-size: 13px;
+  user-select: all;
+}

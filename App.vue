@@ -17,6 +17,8 @@ import {
   UserPlus,
   Clock,
   Radio,
+  Trophy,
+  Activity,
 } from "lucide-vue-next";
 const auth = createClient(
   "https://ekbrttaugdjbbwowtigp.supabase.co",
@@ -29,7 +31,44 @@ const tabs = [
   { key: "prayers", name: "기도제목 관리", icon: BookOpen },
   { key: "groups", name: "모임 관리", icon: UsersRound },
   { key: "logs", name: "관리자 기록", icon: History },
+  { key: "rankings", name: "기도 랭킹", icon: Trophy },
+  { key: "errors", name: "오류 로그", icon: Activity },
 ] as const;
+type Incident = {
+  id: string;
+  time: string;
+  status: number;
+  method: string;
+  route: string;
+  elapsedMs: number;
+  cause: string;
+  frames: string[];
+};
+type Rank = { nickname: string; score: number; placement: number };
+const rankings = ref<Rank[]>([]),
+  incidents = ref<Incident[]>([]);
+const metric = ref("time"),
+  period = ref(7),
+  category = ref(5);
+const matching = computed(() =>
+  incidents.value.filter((e) =>
+    [e.id, e.status, e.route, e.method, e.cause, ...e.frames]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.value.trim().toLowerCase()),
+  ),
+);
+const clock = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  dateStyle: "short",
+  timeStyle: "medium",
+  hour12: false,
+});
+function preciseTime(n: number) {
+  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+    .map((x) => String(x).padStart(2, "0"))
+    .join(":");
+}
 type Row = {
   id: string;
   label: string;
@@ -95,6 +134,8 @@ const cards = computed(() => {
   ] as const;
 });
 function clear() {
+  incidents.value = [];
+  rankings.value = [];
   signed.value = false;
   stats.value = undefined;
   rows.value = [];
@@ -145,6 +186,18 @@ async function load(i = tab.value, p = 0, remove = false) {
     tab.value = i;
     page.value = p;
     rows.value = [];
+    incidents.value = [];
+    rankings.value = [];
+    if (i === 5) {
+      rankings.value = await api(
+        "rankings?metric=" + metric.value + "&days=" + period.value,
+      );
+      return;
+    }
+    if (i === 6) {
+      incidents.value = await api("errors?category=" + category.value);
+      return;
+    }
     if (!i) stats.value = await api("dashboard?days=" + days.value);
     rows.value = await api(
       (i ? current.value.key : "users") +
@@ -342,7 +395,106 @@ auth.onAuthStateChange((event) => {
               </div>
             </div>
           </template>
-          <div class="box">
+          <div v-if="tab === 5" class="box">
+            <div class="filters">
+              <div class="switches">
+                <button
+                  v-for="m in ['time', 'posts']"
+                  :aria-pressed="metric === m"
+                  :disabled="busy"
+                  @click="
+                    metric = m;
+                    load();
+                  "
+                >
+                  {{ m === "time" ? "기도 시간" : "글 작성 수" }}
+                </button>
+              </div>
+              <select
+                v-model="period"
+                aria-label="집계 기간"
+                :disabled="busy"
+                @change="load()"
+              >
+                <option v-for="n in [1, 7, 30, 0]" :value="n">
+                  {{ n === 1 ? "오늘" : n ? "최근 " + n + "일" : "전체 기간" }}
+                </option>
+              </select>
+            </div>
+            <p>
+              <small
+                >한국 시간 기준 · 상위 100명 · 동점은 공동 순위<br />{{
+                  metric === "time"
+                    ? "삭제되지 않은 기도 기록의 합계 (시:분:초)"
+                    : "현재 공개된 기도제목 작성 건수"
+                }}</small
+              >
+            </p>
+            <p v-if="!busy && !error && !rankings.length">
+              이 기간에 집계된 기록이 없습니다.
+            </p>
+            <div class="ranking" v-for="r in rankings">
+              <strong :class="{ medal: r.placement <= 3 }">{{
+                r.placement
+              }}</strong
+              ><span>@{{ r.nickname }}</span
+              ><strong>{{
+                metric === "time"
+                  ? preciseTime(r.score)
+                  : r.score.toLocaleString() + "건"
+              }}</strong>
+            </div>
+          </div>
+          <div v-else-if="tab === 6" class="box">
+            <div class="filters">
+              <div class="switches">
+                <button
+                  v-for="n in [5, 4]"
+                  :aria-pressed="category === n"
+                  :disabled="busy"
+                  @click="
+                    category = n;
+                    load();
+                  "
+                >
+                  {{ n === 5 ? "서버 5xx" : "요청 4xx" }}
+                </button>
+              </div>
+              <input
+                v-model="query"
+                type="search"
+                aria-label="오류 검색"
+                placeholder="상태 코드, 경로, 요청 ID 검색"
+              />
+            </div>
+            <p>
+              <small
+                >한국 시간 · API 서버 시작 이후 유형별 최근 300건 · 검색 결과
+                {{ matching.length }}건<br />서버 재시작 시 초기화됩니다. 상단
+                새로고침으로 다시 조회하세요.</small
+              >
+            </p>
+            <p v-if="!busy && !error && !matching.length">
+              표시할 오류가 없습니다.
+            </p>
+            <details v-for="e in matching" :key="e.id">
+              <summary>
+                <strong>{{ e.status }}</strong> {{ e.method }} {{ e.route
+                }}<br /><small
+                  >{{ clock.format(new Date(e.time)) }} · {{ e.elapsedMs }}ms ·
+                  {{ e.cause }}</small
+                >
+              </summary>
+              <p>
+                요청 ID <code>{{ e.id }}</code>
+              </p>
+              <code v-for="f in e.frames">{{ f }}<br /></code>
+              <small v-if="!e.frames.length"
+                >코드 위치가 없는 응답입니다.</small
+              >
+            </details>
+          </div>
+          <div v-else class="box">
             <div class="line">
               <h2>
                 {{
@@ -417,8 +569,10 @@ auth.onAuthStateChange((event) => {
         <h2>영구 삭제 확인</h2>
         <p v-if="tab === 3">모임에 속한 기도제목과 공지도 삭제됩니다.</p>
         <p>되돌릴 수 없습니다. 아래 문구를 그대로 입력하세요.</p>
-        <strong>{{ target?.label }}</strong
-        ><input aria-label="삭제 확인" v-model="confirmName" />
+        <strong>{{ target?.label }}</strong><input
+          aria-label="삭제 확인"
+          v-model="confirmName"
+        />
         <div class="line">
           <button @click="dialog?.close()">취소</button
           ><button
