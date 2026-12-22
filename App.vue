@@ -2,6 +2,7 @@
 import { computed, ref, onMounted } from "vue";
 import { createClient } from "@supabase/supabase-js";
 import {
+  ArrowLeft,
   LayoutDashboard,
   Users,
   BookOpen,
@@ -78,6 +79,8 @@ const providerNames: Record<string, string> = {
   apple: "Apple",
 };
 type Row = {
+  name?: string | null;
+  region?: string | null;
   email?: string | null;
   contactEmail?: string | null;
   providers?: string[];
@@ -144,7 +147,62 @@ const cards = computed(() => {
     ["진행 중인 기도방", s.rooms + "개", Radio],
   ] as const;
 });
+// Only tab names and a history index leave memory. Search terms remain in this session.
+function snapshot() {
+  return {
+    tab: tab.value,
+    page: page.value,
+    query: query.value,
+    days: days.value,
+    period: period.value,
+    metric: metric.value,
+    category: category.value,
+  };
+}
+type View = ReturnType<typeof snapshot>;
+const views: View[] = [];
+const position = ref(-1);
+let pendingPop = false;
+function remember() {
+  const view = snapshot();
+  if (JSON.stringify(views[position.value]) === JSON.stringify(view)) return;
+  views.splice(position.value + 1, Infinity, view);
+  const first = position.value < 0;
+  const state = { adminIndex: ++position.value };
+  const url = "#/" + current.value.key;
+  if (first) history.replaceState(state, "", url);
+  else history.pushState(state, "", url);
+  window.scrollTo(0, 0);
+}
+function goBack() {
+  history.back();
+}
+function restoreView() {
+  if (!signed.value) return;
+  if (busy.value) {
+    pendingPop = true;
+    return;
+  }
+  const index = history.state?.adminIndex;
+  const view = views[index];
+  if (!view) return;
+  dialog.value?.close();
+  target.value = undefined;
+  position.value = index;
+  days.value = view.days;
+  period.value = view.period;
+  metric.value = view.metric;
+  category.value = view.category;
+  query.value = view.query;
+  void load(view.tab, view.page, false, true);
+}
+window.addEventListener("popstate", restoreView);
 function clear() {
+  views.length = 0;
+  position.value = -1;
+  pendingPop = false;
+  history.replaceState(null, "", location.pathname);
+
   incidents.value = [];
   rankings.value = [];
   signed.value = false;
@@ -180,7 +238,7 @@ async function api(route: string, body?: object) {
     throw Error("요청을 처리하지 못했습니다. 새로고침 후 다시 확인해 주세요.");
   if (r.status !== 204) return r.json();
 }
-async function load(i = tab.value, p = 0, remove = false) {
+async function load(i = tab.value, p = 0, remove = false, restoring = false) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
@@ -193,9 +251,10 @@ async function load(i = tab.value, p = 0, remove = false) {
       });
       target.value = undefined;
     }
-    if (tab.value !== i) query.value = "";
+    if (!restoring && tab.value !== i) query.value = "";
     tab.value = i;
     page.value = p;
+    if (!restoring && signed.value) remember();
     rows.value = [];
     incidents.value = [];
     rankings.value = [];
@@ -219,10 +278,15 @@ async function load(i = tab.value, p = 0, remove = false) {
         (i === 1 ? "&identities=true" : ""),
     );
     signed.value = true;
+    if (position.value < 0) remember();
   } catch (e) {
     error.value = e instanceof Error ? e.message : "연결 실패";
   } finally {
     busy.value = false;
+    if (pendingPop) {
+      pendingPop = false;
+      restoreView();
+    }
   }
 }
 async function login() {
@@ -244,7 +308,11 @@ async function login() {
   }
 }
 onMounted(async () => {
-  if ((await auth.getSession()).data.session) await load();
+  if ((await auth.getSession()).data.session) {
+    const initial = tabs.findIndex((t) => location.hash === "#/" + t.key);
+    await load();
+    if (signed.value && initial > 0) await load(initial);
+  }
 });
 auth.onAuthStateChange((event) => {
   if (event === "SIGNED_OUT") clear();
@@ -309,6 +377,9 @@ auth.onAuthStateChange((event) => {
       </aside>
       <main>
         <header>
+          <button v-if="position > 0" @click="goBack" aria-label="뒤로 가기">
+            <ArrowLeft />
+          </button>
           <button class="mobile" aria-label="메뉴" @click="drawer = true">
             <Menu /></button
           >관리자 센터 <span> / {{ current.name }}</span
@@ -523,7 +594,9 @@ auth.onAuthStateChange((event) => {
             <form v-if="tab" class="line" @submit.prevent="load()">
               <input
                 aria-label="검색"
-                :placeholder="tab === 1 ? '사용자 이름 검색' : '검색어 입력'"
+                :placeholder="
+                  tab === 1 ? '이름 또는 사용자 이름 검색' : '검색어 입력'
+                "
                 maxlength="120"
                 v-model="query"
               /><button class="green" :disabled="busy">검색</button>
@@ -541,10 +614,12 @@ auth.onAuthStateChange((event) => {
                 :key="r.id"
               >
                 <div>
-                  <strong>@{{ r.label }}</strong>
+                  <strong>{{ r.name || "이름 미등록" }}</strong>
+                  <small>@{{ r.label }}</small>
                   <small v-if="r.detail === 'ADMIN'" class="admin-role"
                     >관리자</small
                   >
+                  <div class="address">지역 · {{ r.region || "미공유" }}</div>
                   <div v-if="r.email" class="address">{{ r.email }}</div>
                   <div
                     v-if="r.contactEmail && r.contactEmail !== r.email"
