@@ -32,4 +32,4 @@ jobs:
           context: .
           platforms: linux/arm64
           push: true
-          tags: ghcr.io/nhs0912/amenmoa-admin:dev-${{ github.sha }}
+          tags: ghcr.io/nhs0912/amenmoa_admin:dev-${{ github.sha }}
