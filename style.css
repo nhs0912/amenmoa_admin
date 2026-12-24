@@ -482,3 +482,11 @@ code {
     padding: 16px 0;
   }
 }
+
+.countries { margin-bottom: 28px; }
+.country-grid { overflow-x: auto; margin: 14px 0; }
+.country-grid table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.country-grid :is(th, td) { padding: 12px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #85978242; }
+.country-grid th:first-child { text-align: left; }
+.country-grid thead { background: #78997518; font-size: 13px; }
+.actor { display: block; margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }

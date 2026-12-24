@@ -35,7 +35,23 @@ const tabs = [
   { key: "rankings", name: "기도 랭킹", icon: Trophy },
   { key: "errors", name: "오류 로그", icon: Activity },
 ] as const;
+type Activity = {
+  since: string;
+  enabled: boolean;
+  rows: { country: string; attempts: number; successes: number; authenticatedRequests: number }[];
+};
+const activity = ref<Activity>();
+const regions = new Intl.DisplayNames(["ko"], { type: "region" });
+function countryLabel(code?: string) {
+  if (!code || code === "ZZ" || !/^[A-Z]{2}$/.test(code)) return "국가 미확인";
+  const flag = [...code].map(letter => String.fromCodePoint(127397 + letter.charCodeAt(0))).join("");
+  return flag + " " + regions.of(code);
+}
 type Incident = {
+  country?: string;
+  member?: string;
+  device?: string;
+  authenticated?: boolean;
   id: string;
   time: string;
   status: number;
@@ -53,7 +69,7 @@ const metric = ref("time"),
   category = ref(5);
 const matching = computed(() =>
   incidents.value.filter((e) =>
-    [e.id, e.status, e.route, e.method, e.cause, ...e.frames]
+    [e.id, e.status, e.route, e.method, e.cause, e.member, e.device, e.country, countryLabel(e.country), ...e.frames]
       .join(" ")
       .toLowerCase()
       .includes(query.value.trim().toLowerCase()),
@@ -204,6 +220,7 @@ function clear() {
   history.replaceState(null, "", location.pathname);
 
   incidents.value = [];
+    activity.value = undefined;
   rankings.value = [];
   signed.value = false;
   stats.value = undefined;
@@ -257,6 +274,7 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     if (!restoring && signed.value) remember();
     rows.value = [];
     incidents.value = [];
+    activity.value = undefined;
     rankings.value = [];
     if (i === 5) {
       rankings.value = await api(
@@ -266,6 +284,7 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     }
     if (i === 6) {
       incidents.value = await api("errors?category=" + category.value);
+      activity.value = await api("country-activity");
       return;
     }
     if (!i) stats.value = await api("dashboard?days=" + days.value);
@@ -528,6 +547,27 @@ auth.onAuthStateChange((event) => {
             </div>
           </div>
           <div v-else-if="tab === 6" class="box">
+            <section v-if="activity" class="countries">
+              <h2>국가별 접속 현황</h2>
+              <small>{{ clock.format(new Date(activity.since)) }} KST부터 · 서버 재시작 시 초기화</small>
+              <p v-if="!activity.enabled">국가 확인이 꺼져 있어 전체 요청을 국가 미확인으로 집계합니다.</p>
+              <div class="country-grid">
+                <table>
+                  <thead><tr><th>접속 국가</th><th>로그인 시도</th><th>성공</th><th>인증 요청 성공</th></tr></thead>
+                  <tbody>
+                    <tr v-for="row in activity.rows" :key="row.country">
+                      <th scope="row">{{ countryLabel(row.country) }}</th>
+                      <td>{{ row.attempts.toLocaleString() }}</td>
+                      <td>{{ row.successes.toLocaleString() }}</td>
+                      <td>{{ row.authenticatedRequests.toLocaleString() }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p v-if="!activity.rows.length">아직 집계된 접속이 없습니다.</p>
+              <small>로그인은 서버를 거친 비밀번호 로그인 기준입니다. 인증 요청 성공은 소셜 로그인 회원을 포함한 API 호출 건수이며 한 사람이 여러 번 집계될 수 있습니다.</small>
+            </section>
+            <h2>오류 상세</h2>
             <div class="filters">
               <div class="switches">
                 <button
@@ -546,7 +586,7 @@ auth.onAuthStateChange((event) => {
                 v-model="query"
                 type="search"
                 aria-label="오류 검색"
-                placeholder="상태 코드, 경로, 요청 ID 검색"
+                placeholder="회원, 국가, 기기, 코드, 경로 검색"
               />
             </div>
             <p>
@@ -561,6 +601,7 @@ auth.onAuthStateChange((event) => {
             </p>
             <details v-for="e in matching" :key="e.id">
               <summary>
+                <span class="actor">{{ e.member || (e.authenticated ? "인증됨 · 회원 확인 불가" : "회원 미확인") }} · {{ countryLabel(e.country) }} · {{ e.device || "기기 미확인" }}</span>
                 <strong>{{ e.status }}</strong> {{ e.method }} {{ e.route
                 }}<br /><small
                   >{{ clock.format(new Date(e.time)) }} · {{ e.elapsedMs }}ms ·
