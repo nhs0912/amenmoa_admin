@@ -490,3 +490,11 @@ code {
 .country-grid th:first-child { text-align: left; }
 .country-grid thead { background: #78997518; font-size: 13px; }
 .actor { display: block; margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }
+
+.security {display:grid; gap:16px; min-width:0}
+.security a {display:inline-block; margin:4px 12px 4px 0; color:inherit}
+.secgrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}
+.secgrid div {padding:16px;background:#749e861a;border-radius:14px}
+.secgrid strong {display:block;font-size:1.6rem;margin-top:6px}
+.secline {display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #88998844;padding:14px 0;overflow-wrap:anywhere}
+.security button {border-radius:10px;padding:10px 12px;background:#49776118;color:inherit;flex-shrink:0}

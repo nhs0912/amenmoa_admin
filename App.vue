@@ -20,6 +20,7 @@ import {
   Radio,
   Trophy,
   Activity,
+  ShieldCheck,
 } from "lucide-vue-next";
 const auth = createClient(
   "https://ekbrttaugdjbbwowtigp.supabase.co",
@@ -34,7 +35,20 @@ const tabs = [
   { key: "logs", name: "관리자 기록", icon: History },
   { key: "rankings", name: "기도 랭킹", icon: Trophy },
   { key: "errors", name: "오류 로그", icon: Activity },
+  { key: "security", name: "보안 관리", icon: ShieldCheck },
 ] as const;
+type Device = { id: string; nickname: string; device: string; lastSeen: number; revoked: number|null }
+const security = ref<{since:string;success:number;failed:number;active:number;devices:Device[]}>()
+async function endDevice(d:Device){
+ if(busy.value || !confirm('@'+d.nickname+' · '+d.device+' 기기의 아멘모아 접속을 종료할까요?')) return
+ busy.value=true
+ try{
+   await api('security/'+encodeURIComponent(d.id)+'/revoke',{})
+   busy.value=false
+   await load(7)
+ }catch{ error.value='세션을 종료하지 못했습니다. 본인 세션은 앱 설정에서 관리해 주세요.' }
+ finally{busy.value=false}
+}
 type Activity = {
   since: string;
   enabled: boolean;
@@ -214,6 +228,7 @@ function restoreView() {
 }
 window.addEventListener("popstate", restoreView);
 function clear() {
+  security.value=undefined;
   views.length = 0;
   position.value = -1;
   pendingPop = false;
@@ -231,7 +246,9 @@ function clear() {
   query.value = "";
 }
 async function logout() {
+  const token=(await auth.getSession()).data.session?.access_token
   clear();
+  if(token) await fetch('/api/v1/me/devices/current',{method:'DELETE',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(4000)}).catch(()=>{})
   await auth.signOut({ scope: "local" });
 }
 async function api(route: string, body?: object) {
@@ -276,6 +293,11 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     incidents.value = [];
     activity.value = undefined;
     rankings.value = [];
+    security.value=undefined
+    if(i===7){
+      security.value=await api("security")
+      return
+    }
     if (i === 5) {
       rankings.value = await api(
         "rankings?metric=" + metric.value + "&days=" + period.value,
@@ -296,7 +318,9 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
         encodeURIComponent(query.value) +
         (i === 1 ? "&identities=true" : ""),
     );
+    const starting=!signed.value;
     signed.value = true;
+    if(starting) void watchAdmin();
     if (position.value < 0) remember();
   } catch (e) {
     error.value = e instanceof Error ? e.message : "연결 실패";
@@ -325,6 +349,21 @@ async function login() {
     pass.value = "";
     busy.value = false;
   }
+}
+async function watchAdmin(){
+ while(signed.value){
+  try{
+   const token=(await auth.getSession()).data.session?.access_token
+   if(!token)return
+   const r=await fetch('/api/v1/me/devices/watch',{cache:'no-store',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(22000)})
+   if(!signed.value)return
+   if((r.status===401 && (await r.json()).code==='SESSION_REVOKED') || (r.ok && await r.json()===false)){
+    if((await auth.getSession()).data.session?.access_token===token)await logout()
+    return
+   }
+   if(!r.ok)throw Error()
+  }catch{await new Promise(resolve=>setTimeout(resolve,5000))}
+ }
 }
 onMounted(async () => {
   if ((await auth.getSession()).data.session) {
@@ -497,7 +536,37 @@ auth.onAuthStateChange((event) => {
               </div>
             </div>
           </template>
-          <div v-if="tab === 5" class="box">
+          <div v-if="tab === 7" class="security">
+            <template v-if="security">
+              <section class="box">
+                <h2>접속 현황</h2>
+                <div class="secgrid">
+                  <div>최근 15분 활동<strong>{{ security.active }}개</strong></div>
+                  <div>로그인 API 성공<strong>{{ security.success }}건</strong></div>
+                  <div>로그인 API 실패<strong>{{ security.failed }}건</strong></div>
+                </div>
+                <small>{{ clock.format(new Date(security.since)) }} KST부터 서버가 처리한 로그인 요청입니다. 소셜 로그인 등 인증 서비스에서 직접 처리한 요청은 제외됩니다.</small>
+                <p><button @click="load(4)">관리자 감사 기록 보기</button> <button @click="load(6)">접속 오류 보기</button></p>
+              </section>
+              <section class="box">
+                <h2>데이터 보호</h2>
+                <p>백업 · 자동 백업 결과 미연결</p>
+                <p>기도제목과 본문 · 앱 저장 암호화 미적용</p>
+                <p>보안 업데이트 · GitHub 알림 확인</p>
+                <a v-for="repo in ['amenmoa_back','amenmoa_front','amenmoa_admin','moa-gitops']" :key="repo" :href="'https://github.com/nhs0912/'+repo+'/security/dependabot'" target="_blank" rel="noopener noreferrer">{{repo}} ↗ </a>
+              </section>
+              <section class="box">
+                <h2>최근 기기 접속</h2>
+                <small>최근 100개 세션 · 마지막 활동 시간(KST)</small>
+                <div v-for="d in security.devices" :key="d.id" class="secline">
+                  <div><strong>@{{ d.nickname }}</strong> · {{ d.device }}<br><small>{{ clock.format(new Date(d.lastSeen)) }}</small></div>
+                  <span v-if="d.revoked">종료됨</span>
+                  <button v-else :disabled="busy" @click="endDevice(d)">접속 종료</button>
+                </div>
+              </section>
+            </template>
+          </div>
+          <div v-else-if="tab === 5" class="box">
             <div class="filters">
               <div class="switches">
                 <button
