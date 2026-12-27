@@ -355,7 +355,12 @@ async function watchAdmin(){
   try{
    const token=(await auth.getSession()).data.session?.access_token
    if(!token)return
-   const r=await fetch('/api/v1/me/devices/watch',{cache:'no-store',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(22000)})
+   let installation=''
+   try {
+     installation=localStorage.getItem('login-installation') || crypto.randomUUID()
+     localStorage.setItem('login-installation',installation)
+   } catch { /* Keep watching for revocation when browser storage is blocked. */ }
+   const r=await fetch('/api/v1/me/devices/watch',{cache:'no-store',headers:{Authorization:'Bearer '+token,'X-Installation':installation},signal:AbortSignal.timeout(22000)})
    if(!signed.value)return
    if((r.status===401 && (await r.json()).code==='SESSION_REVOKED') || (r.ok && await r.json()===false)){
     if((await auth.getSession()).data.session?.access_token===token)await logout()
