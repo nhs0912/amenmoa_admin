@@ -37,28 +37,61 @@ const tabs = [
   { key: "errors", name: "오류 로그", icon: Activity },
   { key: "security", name: "보안 관리", icon: ShieldCheck },
 ] as const;
-type Device = { id: string; nickname: string; device: string; lastSeen: number; revoked: number|null }
-const security = ref<{since:string;success:number;failed:number;active:number;devices:Device[]}>()
-async function endDevice(d:Device){
- if(busy.value || !confirm('@'+d.nickname+' · '+d.device+' 기기의 아멘모아 접속을 종료할까요?')) return
- busy.value=true
- try{
-   await api('security/'+encodeURIComponent(d.id)+'/revoke',{})
-   busy.value=false
-   await load(7)
- }catch{ error.value='세션을 종료하지 못했습니다. 본인 세션은 앱 설정에서 관리해 주세요.' }
- finally{busy.value=false}
+type Device = {
+  id: string;
+  nickname: string;
+  device: string;
+  lastSeen: number;
+  revoked: number | null;
+};
+const security = ref<{
+  since: string;
+  success: number;
+  failed: number;
+  active: number;
+  devices: Device[];
+}>();
+async function endDevice(d: Device) {
+  if (
+    busy.value ||
+    !confirm(
+      "@" +
+        d.nickname +
+        " · " +
+        d.device +
+        " 기기의 아멘모아 접속을 종료할까요?",
+    )
+  )
+    return;
+  busy.value = true;
+  try {
+    await api("security/" + encodeURIComponent(d.id) + "/revoke", {});
+    busy.value = false;
+    await load(7);
+  } catch {
+    error.value =
+      "세션을 종료하지 못했습니다. 본인 세션은 앱 설정에서 관리해 주세요.";
+  } finally {
+    busy.value = false;
+  }
 }
 type Activity = {
   since: string;
   enabled: boolean;
-  rows: { country: string; attempts: number; successes: number; authenticatedRequests: number }[];
+  rows: {
+    country: string;
+    attempts: number;
+    successes: number;
+    authenticatedRequests: number;
+  }[];
 };
 const activity = ref<Activity>();
 const regions = new Intl.DisplayNames(["ko"], { type: "region" });
 function countryLabel(code?: string) {
   if (!code || code === "ZZ" || !/^[A-Z]{2}$/.test(code)) return "국가 미확인";
-  const flag = [...code].map(letter => String.fromCodePoint(127397 + letter.charCodeAt(0))).join("");
+  const flag = [...code]
+    .map((letter) => String.fromCodePoint(127397 + letter.charCodeAt(0)))
+    .join("");
   return flag + " " + regions.of(code);
 }
 type Incident = {
@@ -83,7 +116,18 @@ const metric = ref("time"),
   category = ref(5);
 const matching = computed(() =>
   incidents.value.filter((e) =>
-    [e.id, e.status, e.route, e.method, e.cause, e.member, e.device, e.country, countryLabel(e.country), ...e.frames]
+    [
+      e.id,
+      e.status,
+      e.route,
+      e.method,
+      e.cause,
+      e.member,
+      e.device,
+      e.country,
+      countryLabel(e.country),
+      ...e.frames,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query.value.trim().toLowerCase()),
@@ -120,6 +164,7 @@ type Row = {
   dateText: string | null;
 };
 type Stats = {
+  growth?: Record<string, number>;
   users: number;
   joined: number;
   rooms: number;
@@ -168,6 +213,27 @@ function duration(s: number) {
       ? Math.floor(s / 60) + "분"
       : s + "초";
 }
+const growthMetrics = computed(() => {
+  const g = stats.value?.growth ?? {};
+  const num = (n: number) => (n ?? 0).toLocaleString("ko-KR");
+  return [
+    ["비회원 방문 브라우저", num(g.visitors)],
+    ["신규 전환 회원", num(g.conversions) + "명"],
+    [
+      "7일 가입 전환율",
+      g.visitors
+        ? ((100 * g.convertedBrowsers) / g.visitors).toFixed(1) + "%"
+        : "—",
+    ],
+    ["전체 기도 완료", num(g.memberCompleted + g.guestCompleted) + "회"],
+    ["비회원 기도 참여 기기", num(g.guestPeople)],
+    ["비회원 기도 완료", num(g.guestCompleted) + "회"],
+    ["랜딩 조회", num(g.landing_view) + "회"],
+    ["시작 버튼 클릭", num(g.cta_start_click) + "회"],
+    ["초대 공유·복사", num(g.invite_shared) + "회"],
+    ["초대 열기", num(g.invite_opened) + "회"],
+  ];
+});
 const cards = computed(() => {
   const s = stats.value!;
   return [
@@ -228,14 +294,14 @@ function restoreView() {
 }
 window.addEventListener("popstate", restoreView);
 function clear() {
-  security.value=undefined;
+  security.value = undefined;
   views.length = 0;
   position.value = -1;
   pendingPop = false;
   history.replaceState(null, "", location.pathname);
 
   incidents.value = [];
-    activity.value = undefined;
+  activity.value = undefined;
   rankings.value = [];
   signed.value = false;
   stats.value = undefined;
@@ -246,9 +312,14 @@ function clear() {
   query.value = "";
 }
 async function logout() {
-  const token=(await auth.getSession()).data.session?.access_token
+  const token = (await auth.getSession()).data.session?.access_token;
   clear();
-  if(token) await fetch('/api/v1/me/devices/current',{method:'DELETE',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(4000)}).catch(()=>{})
+  if (token)
+    await fetch("/api/v1/me/devices/current", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + token },
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => {});
   await auth.signOut({ scope: "local" });
 }
 async function api(route: string, body?: object) {
@@ -293,10 +364,10 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     incidents.value = [];
     activity.value = undefined;
     rankings.value = [];
-    security.value=undefined
-    if(i===7){
-      security.value=await api("security")
-      return
+    security.value = undefined;
+    if (i === 7) {
+      security.value = await api("security");
+      return;
     }
     if (i === 5) {
       rankings.value = await api(
@@ -318,9 +389,9 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
         encodeURIComponent(query.value) +
         (i === 1 ? "&identities=true" : ""),
     );
-    const starting=!signed.value;
+    const starting = !signed.value;
     signed.value = true;
-    if(starting) void watchAdmin();
+    if (starting) void watchAdmin();
     if (position.value < 0) remember();
   } catch (e) {
     error.value = e instanceof Error ? e.message : "연결 실패";
@@ -350,25 +421,41 @@ async function login() {
     busy.value = false;
   }
 }
-async function watchAdmin(){
- while(signed.value){
-  try{
-   const token=(await auth.getSession()).data.session?.access_token
-   if(!token)return
-   let installation=''
-   try {
-     installation=localStorage.getItem('login-installation') || crypto.randomUUID()
-     localStorage.setItem('login-installation',installation)
-   } catch { /* Keep watching for revocation when browser storage is blocked. */ }
-   const r=await fetch('/api/v1/me/devices/watch',{cache:'no-store',headers:{Authorization:'Bearer '+token,'X-Installation':installation},signal:AbortSignal.timeout(22000)})
-   if(!signed.value)return
-   if((r.status===401 && (await r.json()).code==='SESSION_REVOKED') || (r.ok && await r.json()===false)){
-    if((await auth.getSession()).data.session?.access_token===token)await logout()
-    return
-   }
-   if(!r.ok)throw Error()
-  }catch{await new Promise(resolve=>setTimeout(resolve,5000))}
- }
+async function watchAdmin() {
+  while (signed.value) {
+    try {
+      const token = (await auth.getSession()).data.session?.access_token;
+      if (!token) return;
+      let installation = "";
+      try {
+        installation =
+          localStorage.getItem("login-installation") || crypto.randomUUID();
+        localStorage.setItem("login-installation", installation);
+      } catch {
+        /* Keep watching for revocation when browser storage is blocked. */
+      }
+      const r = await fetch("/api/v1/me/devices/watch", {
+        cache: "no-store",
+        headers: {
+          Authorization: "Bearer " + token,
+          "X-Installation": installation,
+        },
+        signal: AbortSignal.timeout(22000),
+      });
+      if (!signed.value) return;
+      if (
+        (r.status === 401 && (await r.json()).code === "SESSION_REVOKED") ||
+        (r.ok && (await r.json()) === false)
+      ) {
+        if ((await auth.getSession()).data.session?.access_token === token)
+          await logout();
+        return;
+      }
+      if (!r.ok) throw Error();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
 }
 onMounted(async () => {
   if ((await auth.getSession()).data.session) {
@@ -475,6 +562,24 @@ auth.onAuthStateChange((event) => {
                 </div>
               </article>
             </div>
+            <article v-if="stats.growth" class="box growth">
+              <h2><TrendingUp />방문과 가입 전환 · 최근 {{ days }}일</h2>
+              <dl>
+                <div v-for="[label, value] in growthMetrics" :key="label">
+                  <dt>{{ label }}</dt>
+                  <dd>{{ value }}</dd>
+                </div>
+              </dl>
+              <p>
+                한국 시간 기준 · 비회원 방문은 로그인 화면을 본 브라우저를 기간
+                내 한 번만 계산합니다. 전환율은 그중 방문 후 7일 이내 새 계정을
+                만든 브라우저 비율입니다.
+              </p>
+              <p>
+                최근 방문은 전환 집계 중입니다. 기존 회원의 재로그인은 가입에서
+                제외하며, 초대 열기는 참여 버튼을 통해 앱에 도착한 횟수입니다.
+              </p>
+            </article>
             <div class="grid">
               <div class="box">
                 <h2><TrendingUp />기도 시간 추이</h2>
@@ -546,27 +651,63 @@ auth.onAuthStateChange((event) => {
               <section class="box">
                 <h2>접속 현황</h2>
                 <div class="secgrid">
-                  <div>최근 15분 활동<strong>{{ security.active }}개</strong></div>
-                  <div>로그인 API 성공<strong>{{ security.success }}건</strong></div>
-                  <div>로그인 API 실패<strong>{{ security.failed }}건</strong></div>
+                  <div>
+                    최근 15분 활동<strong>{{ security.active }}개</strong>
+                  </div>
+                  <div>
+                    로그인 API 성공<strong>{{ security.success }}건</strong>
+                  </div>
+                  <div>
+                    로그인 API 실패<strong>{{ security.failed }}건</strong>
+                  </div>
                 </div>
-                <small>{{ clock.format(new Date(security.since)) }} KST부터 서버가 처리한 로그인 요청입니다. 소셜 로그인 등 인증 서비스에서 직접 처리한 요청은 제외됩니다.</small>
-                <p><button @click="load(4)">관리자 감사 기록 보기</button> <button @click="load(6)">접속 오류 보기</button></p>
+                <small
+                  >{{ clock.format(new Date(security.since)) }} KST부터 서버가
+                  처리한 로그인 요청입니다. 소셜 로그인 등 인증 서비스에서 직접
+                  처리한 요청은 제외됩니다.</small
+                >
+                <p>
+                  <button @click="load(4)">관리자 감사 기록 보기</button>
+                  <button @click="load(6)">접속 오류 보기</button>
+                </p>
               </section>
               <section class="box">
                 <h2>데이터 보호</h2>
                 <p>백업 · 자동 백업 결과 미연결</p>
                 <p>기도제목과 본문 · 앱 저장 암호화 미적용</p>
                 <p>보안 업데이트 · GitHub 알림 확인</p>
-                <a v-for="repo in ['amenmoa_back','amenmoa_front','amenmoa_admin','moa-gitops']" :key="repo" :href="'https://github.com/nhs0912/'+repo+'/security/dependabot'" target="_blank" rel="noopener noreferrer">{{repo}} ↗ </a>
+                <a
+                  v-for="repo in [
+                    'amenmoa_back',
+                    'amenmoa_front',
+                    'amenmoa_admin',
+                    'moa-gitops',
+                  ]"
+                  :key="repo"
+                  :href="
+                    'https://github.com/nhs0912/' +
+                    repo +
+                    '/security/dependabot'
+                  "
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ repo }} ↗
+                </a>
               </section>
               <section class="box">
                 <h2>최근 기기 접속</h2>
                 <small>최근 100개 세션 · 마지막 활동 시간(KST)</small>
                 <div v-for="d in security.devices" :key="d.id" class="secline">
-                  <div><strong>@{{ d.nickname }}</strong> · {{ d.device }}<br><small>{{ clock.format(new Date(d.lastSeen)) }}</small></div>
+                  <div>
+                    <strong>@{{ d.nickname }}</strong> · {{ d.device
+                    }}<br /><small>{{
+                      clock.format(new Date(d.lastSeen))
+                    }}</small>
+                  </div>
                   <span v-if="d.revoked">종료됨</span>
-                  <button v-else :disabled="busy" @click="endDevice(d)">접속 종료</button>
+                  <button v-else :disabled="busy" @click="endDevice(d)">
+                    접속 종료
+                  </button>
                 </div>
               </section>
             </template>
@@ -623,11 +764,23 @@ auth.onAuthStateChange((event) => {
           <div v-else-if="tab === 6" class="box">
             <section v-if="activity" class="countries">
               <h2>국가별 접속 현황</h2>
-              <small>{{ clock.format(new Date(activity.since)) }} KST부터 · 서버 재시작 시 초기화</small>
-              <p v-if="!activity.enabled">국가 확인이 꺼져 있어 전체 요청을 국가 미확인으로 집계합니다.</p>
+              <small
+                >{{ clock.format(new Date(activity.since)) }} KST부터 · 서버
+                재시작 시 초기화</small
+              >
+              <p v-if="!activity.enabled">
+                국가 확인이 꺼져 있어 전체 요청을 국가 미확인으로 집계합니다.
+              </p>
               <div class="country-grid">
                 <table>
-                  <thead><tr><th>접속 국가</th><th>로그인 시도</th><th>성공</th><th>인증 요청 성공</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>접속 국가</th>
+                      <th>로그인 시도</th>
+                      <th>성공</th>
+                      <th>인증 요청 성공</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     <tr v-for="row in activity.rows" :key="row.country">
                       <th scope="row">{{ countryLabel(row.country) }}</th>
@@ -639,7 +792,11 @@ auth.onAuthStateChange((event) => {
                 </table>
               </div>
               <p v-if="!activity.rows.length">아직 집계된 접속이 없습니다.</p>
-              <small>로그인은 서버를 거친 비밀번호 로그인 기준입니다. 인증 요청 성공은 소셜 로그인 회원을 포함한 API 호출 건수이며 한 사람이 여러 번 집계될 수 있습니다.</small>
+              <small
+                >로그인은 서버를 거친 비밀번호 로그인 기준입니다. 인증 요청
+                성공은 소셜 로그인 회원을 포함한 API 호출 건수이며 한 사람이
+                여러 번 집계될 수 있습니다.</small
+              >
             </section>
             <h2>오류 상세</h2>
             <div class="filters">
@@ -675,7 +832,16 @@ auth.onAuthStateChange((event) => {
             </p>
             <details v-for="e in matching" :key="e.id">
               <summary>
-                <span class="actor">{{ e.member || (e.authenticated ? "인증됨 · 회원 확인 불가" : "회원 미확인") }} · {{ countryLabel(e.country) }} · {{ e.device || "기기 미확인" }}</span>
+                <span class="actor"
+                  >{{
+                    e.member ||
+                    (e.authenticated
+                      ? "인증됨 · 회원 확인 불가"
+                      : "회원 미확인")
+                  }}
+                  · {{ countryLabel(e.country) }} ·
+                  {{ e.device || "기기 미확인" }}</span
+                >
                 <strong>{{ e.status }}</strong> {{ e.method }} {{ e.route
                 }}<br /><small
                   >{{ clock.format(new Date(e.time)) }} · {{ e.elapsedMs }}ms ·

@@ -483,18 +483,100 @@ code {
   }
 }
 
-.countries { margin-bottom: 28px; }
-.country-grid { overflow-x: auto; margin: 14px 0; }
-.country-grid table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.country-grid :is(th, td) { padding: 12px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #85978242; }
-.country-grid th:first-child { text-align: left; }
-.country-grid thead { background: #78997518; font-size: 13px; }
-.actor { display: block; margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.countries {
+  margin-bottom: 28px;
+}
+.country-grid {
+  overflow-x: auto;
+  margin: 14px 0;
+}
+.country-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.country-grid :is(th, td) {
+  padding: 12px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid #85978242;
+}
+.country-grid th:first-child {
+  text-align: left;
+}
+.country-grid thead {
+  background: #78997518;
+  font-size: 13px;
+}
+.actor {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 
-.security {display:grid; gap:16px; min-width:0}
-.security a {display:inline-block; margin:4px 12px 4px 0; color:inherit}
-.secgrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}
-.secgrid div {padding:16px;background:#749e861a;border-radius:14px}
-.secgrid strong {display:block;font-size:1.6rem;margin-top:6px}
-.secline {display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #88998844;padding:14px 0;overflow-wrap:anywhere}
-.security button {border-radius:10px;padding:10px 12px;background:#49776118;color:inherit;flex-shrink:0}
+.security {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.security a {
+  display: inline-block;
+  margin: 4px 12px 4px 0;
+  color: inherit;
+}
+.secgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.secgrid div {
+  padding: 16px;
+  background: #749e861a;
+  border-radius: 14px;
+}
+.secgrid strong {
+  display: block;
+  font-size: 1.6rem;
+  margin-top: 6px;
+}
+.secline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #88998844;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.security button {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #49776118;
+  color: inherit;
+  flex-shrink: 0;
+}
+.growth {
+  margin: 18px 0;
+}
+.growth dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 18px;
+}
+.growth dt,
+.growth p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.growth dd {
+  margin: 4px 0;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.growth p {
+  margin: 4px 0;
+}
