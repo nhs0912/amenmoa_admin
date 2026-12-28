@@ -213,25 +213,40 @@ function duration(s: number) {
       ? Math.floor(s / 60) + "분"
       : s + "초";
 }
-const growthMetrics = computed(() => {
+const growthGroups = computed(() => {
   const g = stats.value?.growth ?? {};
   const num = (n: number) => (n ?? 0).toLocaleString("ko-KR");
+  const rate = (part: number, total: number) =>
+    total ? ((100 * part) / total).toFixed(1) + "%" : "—";
   return [
-    ["비회원 방문 브라우저", num(g.visitors)],
-    ["신규 전환 회원", num(g.conversions) + "명"],
-    [
-      "7일 가입 전환율",
-      g.visitors
-        ? ((100 * g.convertedBrowsers) / g.visitors).toFixed(1) + "%"
-        : "—",
-    ],
-    ["전체 기도 완료", num(g.memberCompleted + g.guestCompleted) + "회"],
-    ["비회원 기도 참여 기기", num(g.guestPeople)],
-    ["비회원 기도 완료", num(g.guestCompleted) + "회"],
-    ["랜딩 조회", num(g.landing_view) + "회"],
-    ["시작 버튼 클릭", num(g.cta_start_click) + "회"],
-    ["초대 공유·복사", num(g.invite_shared) + "회"],
-    ["초대 열기", num(g.invite_opened) + "회"],
+    { title: "방문과 가입", metrics: [
+      ["비회원 방문 브라우저", num(g.visitors)],
+      ["신규 전환 회원", num(g.conversions) + "명"],
+      ["7일 가입 전환율", rate(g.convertedBrowsers, g.visitors)],
+    ], note: "로그인 화면을 본 브라우저 중 방문 후 7일 안에 가입한 비율이에요. 최근 방문은 집계 중이에요." },
+    ...(g.guestBrowsers == null ? [] : [
+      { title: "비회원 기도 후 가입", metrics: [
+        ["기도 완료 브라우저", num(g.guestBrowsers)],
+        ["가입한 브라우저", num(g.guestConverted)],
+        ["7일 가입 전환율", rate(g.guestConverted, g.guestBrowsers)],
+      ], note: "같은 브라우저에서 기도 완료 후 7일 안에 가입한 경우예요. 저장소를 차단하거나 기기를 바꾸면 연결되지 않아요." },
+      { title: "신규 회원 재활동", metrics: [
+        ["집계 대상 회원", num(g.eligible) + "명"],
+        ["다시 활동한 회원", num(g.returned) + "명"],
+        ["7일 재활동률", rate(g.returned, g.eligible)],
+      ], note: `8일 전까지 ${days.value}일간 가입한 전체 회원 중 가입 다음 날부터 7일 안에 로그인하거나 기도를 완료한 비율이에요. 탈퇴 요청자는 제외해요.` },
+    ]),
+    { title: "기도 참여", metrics: [
+      ["전체 기도 완료", num(g.memberCompleted + g.guestCompleted) + "회"],
+      ["비회원 참여 기기", num(g.guestPeople)],
+      ["비회원 기도 완료", num(g.guestCompleted) + "회"],
+    ] },
+    { title: "유입과 초대", metrics: [
+      ["랜딩 조회", num(g.landing_view) + "회"],
+      ["시작 버튼 클릭", num(g.cta_start_click) + "회"],
+      ["초대 공유·복사", num(g.invite_shared) + "회"],
+      ["초대 열기", num(g.invite_opened) + "회"],
+    ], note: "초대 열기는 초대 페이지에서 참여 버튼을 눌러 앱에 도착한 횟수예요." },
   ];
 });
 const cards = computed(() => {
@@ -563,22 +578,17 @@ auth.onAuthStateChange((event) => {
               </article>
             </div>
             <article v-if="stats.growth" class="box growth">
-              <h2><TrendingUp />방문과 가입 전환 · 최근 {{ days }}일</h2>
-              <dl>
-                <div v-for="[label, value] in growthMetrics" :key="label">
-                  <dt>{{ label }}</dt>
-                  <dd>{{ value }}</dd>
-                </div>
-              </dl>
-              <p>
-                한국 시간 기준 · 비회원 방문은 로그인 화면을 본 브라우저를 기간
-                내 한 번만 계산합니다. 전환율은 그중 방문 후 7일 이내 새 계정을
-                만든 브라우저 비율입니다.
-              </p>
-              <p>
-                최근 방문은 전환 집계 중입니다. 기존 회원의 재로그인은 가입에서
-                제외하며, 초대 열기는 참여 버튼을 통해 앱에 도착한 횟수입니다.
-              </p>
+              <h2><TrendingUp />성장 분석 <small>최근 {{ days }}일 · 한국 시간</small></h2>
+              <div class="metric-group" v-for="group in growthGroups" :key="group.title">
+                <h3>{{ group.title }}</h3>
+                <dl>
+                  <div v-for="[label, value] in group.metrics" :key="label">
+                    <dt>{{ label }}</dt>
+                    <dd>{{ value }}</dd>
+                  </div>
+                </dl>
+                <p v-if="group.note">{{ group.note }}</p>
+              </div>
             </article>
             <div class="grid">
               <div class="box">
