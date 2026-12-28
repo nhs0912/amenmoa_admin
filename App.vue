@@ -152,7 +152,14 @@ const providerNames: Record<string, string> = {
   line: "LINE",
   apple: "Apple",
 };
+const statuses = {
+  ACTIVE: "활성화",
+  INACTIVE: "비활성화",
+  LOCKED: "잠김",
+} as const;
+type MemberStatus = keyof typeof statuses;
 type Row = {
+  status?: MemberStatus;
   name?: string | null;
   region?: string | null;
   email?: string | null;
@@ -357,6 +364,30 @@ async function api(route: string, body?: object) {
   if (!r.ok)
     throw Error("요청을 처리하지 못했습니다. 새로고침 후 다시 확인해 주세요.");
   if (r.status !== 204) return r.json();
+}
+async function changeStatus(row: Row, event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const next = select.value as MemberStatus;
+  const previous = row.status;
+  if (!previous) return;
+  select.value = previous;
+  if (busy.value || next === previous || row.detail === "ADMIN") return;
+  const effect = {
+    ACTIVE: "다시 로그인할 수 있고 기존 공개 범위에 따라 프로필과 글이 표시됩니다.",
+    INACTIVE: "모든 기기에서 로그아웃되고 로그인할 수 없습니다. 프로필과 글은 숨겨지며 데이터는 유지됩니다.",
+    LOCKED: "모든 기기에서 로그아웃되고 로그인할 수 없습니다. 프로필과 글은 기존 공개 범위에 따라 표시됩니다.",
+  };
+  if (!confirm(`@${row.label} 회원의 상태를 ‘${statuses[next]}’로 변경할까요?\n\n${effect[next]}`)) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await api(`users/${row.id}/status`, { previous, status: next });
+    row.status = next;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "회원 상태를 변경하지 못했어요.";
+  } finally {
+    busy.value = false;
+  }
 }
 async function load(i = tab.value, p = 0, remove = false, restoring = false) {
   if (busy.value) return;
@@ -897,7 +928,7 @@ auth.onAuthStateChange((event) => {
             </p>
             <div v-if="tab === 1" class="members">
               <small
-                >로그인 방식은 마지막으로 동기화된 계정 정보 기준입니다.</small
+                >비활성화하면 프로필과 글이 숨겨집니다. 잠김은 로그인만 제한합니다. 두 상태 모두 활성화로 되돌릴 수 있습니다.</small
               >
               <article
                 class="member"
@@ -933,7 +964,16 @@ auth.onAuthStateChange((event) => {
                   >
                   <small v-if="!r.providers?.length">로그인 방식 미확인</small>
                 </div>
-                <small>가입일 {{ r.dateText }}</small>
+                <div class="member-state">
+                  <select v-if="r.status" :value="r.status" :data-state="r.status"
+                    :aria-label="`@${r.label} 회원 상태`"
+                    :disabled="busy || r.detail === 'ADMIN'"
+                    @change="changeStatus(r, $event)">
+                    <option v-for="(label, state) in statuses" :key="state" :value="state">{{ label }}</option>
+                  </select>
+                  <small v-else>상태 확인 불가</small>
+                  <small>가입일 {{ r.dateText }}</small>
+                </div>
               </article>
             </div>
             <template v-else>
