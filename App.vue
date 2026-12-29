@@ -171,6 +171,14 @@ type Row = {
   dateText: string | null;
 };
 type Stats = {
+  firstYear: number;
+  today: string;
+  start: string;
+  end: string;
+  browserStart: string;
+  periodJoined: number;
+  periodTopics: number;
+  recentMembers: Row[];
   growth?: Record<string, number>;
   users: number;
   joined: number;
@@ -182,6 +190,11 @@ const stats = ref<Stats>(),
   rows = ref<Row[]>([]),
   tab = ref(0),
   days = ref(7),
+  currentYear = ref(new Date(Date.now() + 9 * 3600000).getUTCFullYear()),
+  currentMonth = ref(12),
+  firstYear = ref(currentYear.value),
+  year = ref(currentYear.value),
+  month = ref(0),
   page = ref(0),
   query = ref("");
 const email = ref(""),
@@ -203,12 +216,16 @@ function theme() {
   localStorage.theme = dark.value ? "dark" : "light";
 }
 const current = computed(() => tabs[tab.value]);
+function changeYear() {
+  if (year.value === currentYear.value && month.value > currentMonth.value) month.value = 0;
+  void load();
+}
 const points = computed(() => {
   const a = stats.value?.daily ?? [],
     max = Math.max(1, ...a.map((d) => d.seconds));
   return a.map((d, i) => ({
     ...d,
-    x: 5 + (i * 590) / (a.length - 1),
+    x: a.length === 1 ? 300 : 5 + (i * 590) / (a.length - 1),
     y: 172 - (d.seconds * 155) / max,
   }));
 });
@@ -226,23 +243,24 @@ const growthGroups = computed(() => {
   const rate = (part: number, total: number) =>
     total ? ((100 * part) / total).toFixed(1) + "%" : "—";
   return [
+    ...(stats.value && stats.value.browserStart <= stats.value.end ? [
     { title: "방문과 가입", metrics: [
       ["비회원 방문 브라우저", num(g.visitors)],
       ["신규 전환 회원", num(g.conversions) + "명"],
       ["7일 가입 전환율", rate(g.convertedBrowsers, g.visitors)],
     ], note: "로그인 화면을 본 브라우저 중 방문 후 7일 안에 가입한 비율이에요. 최근 방문은 집계 중이에요." },
-    ...(g.guestBrowsers == null ? [] : [
+
       { title: "비회원 기도 후 가입", metrics: [
         ["기도 완료 브라우저", num(g.guestBrowsers)],
         ["가입한 브라우저", num(g.guestConverted)],
         ["7일 가입 전환율", rate(g.guestConverted, g.guestBrowsers)],
       ], note: "같은 브라우저에서 기도 완료 후 7일 안에 가입한 경우예요. 저장소를 차단하거나 기기를 바꾸면 연결되지 않아요." },
+    ] : []),
       { title: "신규 회원 재활동", metrics: [
         ["집계 대상 회원", num(g.eligible) + "명"],
         ["다시 활동한 회원", num(g.returned) + "명"],
         ["7일 재활동률", rate(g.returned, g.eligible)],
-      ], note: `8일 전까지 ${days.value}일간 가입한 전체 회원 중 가입 다음 날부터 7일 안에 로그인하거나 기도를 완료한 비율이에요. 탈퇴 요청자는 제외해요.` },
-    ]),
+      ], note: `${days.value > 0 ? `8일 전까지 ${days.value}일간 가입한` : "선택 기간에 가입하고 7일의 관찰 기간이 지난"} 회원 중 가입 다음 날부터 7일 안에 로그인하거나 기도를 완료한 비율이에요. 탈퇴 요청자는 제외해요.` },
     { title: "기도 참여", metrics: [
       ["전체 기도 완료", num(g.memberCompleted + g.guestCompleted) + "회"],
       ["비회원 참여 기기", num(g.guestPeople)],
@@ -259,9 +277,9 @@ const growthGroups = computed(() => {
 const cards = computed(() => {
   const s = stats.value!;
   return [
-    ["전체 회원", s.users.toLocaleString() + "명", Users],
-    ["오늘 가입", s.joined + "명", UserPlus],
-    ["오늘 기도 시간", duration(s.daily.at(-1)!.seconds), Clock],
+    ["현재 회원", s.users.toLocaleString() + "명", Users],
+    ["기간 내 가입", s.periodJoined + "명", UserPlus],
+    ["회원 기도 시간", duration(s.daily.reduce((sum, d) => sum + d.seconds, 0)), Clock],
     ["진행 중인 기도방", s.rooms + "개", Radio],
   ] as const;
 });
@@ -271,7 +289,7 @@ function snapshot() {
     tab: tab.value,
     page: page.value,
     query: query.value,
-    days: days.value,
+    days: days.value, year: year.value, month: month.value,
     period: period.value,
     metric: metric.value,
     category: category.value,
@@ -308,6 +326,8 @@ function restoreView() {
   target.value = undefined;
   position.value = index;
   days.value = view.days;
+  year.value = view.year;
+  month.value = view.month;
   period.value = view.period;
   metric.value = view.metric;
   category.value = view.category;
@@ -426,9 +446,21 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
       activity.value = await api("country-activity");
       return;
     }
-    if (!i) stats.value = await api("dashboard?days=" + days.value);
-    rows.value = await api(
-      (i ? current.value.key : "users") +
+    if (!i) {
+      stats.value = undefined;
+      const params = days.value === -1
+        ? "year=" + year.value + (month.value ? "&month=" + month.value : "")
+        : "days=" + days.value;
+      const data: Stats = await api("dashboard?" + params);
+      if (!data.today) throw new Error("기간 조회를 지원하는 서버 업데이트가 필요합니다.");
+      currentYear.value = Number(data.today.slice(0, 4));
+      currentMonth.value = Number(data.today.slice(5, 7));
+      firstYear.value = data.firstYear;
+      if (days.value !== -1) year.value = currentYear.value;
+      stats.value = data;
+      rows.value = data.recentMembers;
+    } else rows.value = await api(
+      current.value.key +
         "?page=" +
         p +
         "&q=" +
@@ -586,20 +618,29 @@ auth.onAuthStateChange((event) => {
           </button>
         </header>
         <section>
-          <div class="line">
+          <div class="line dashboard-heading">
             <h1>{{ tab ? current.name : "운영 대시보드" }}</h1>
-            <select
-              v-if="!tab"
-              v-model="days"
-              @change="load()"
-              :disabled="busy"
-            >
-              <option v-for="n in [7, 30]" :value="n">최근 {{ n }}일</option>
-            </select>
+            <div v-if="!tab" class="date-controls">
+              <select aria-label="조회 기간" v-model="days" @change="load()" :disabled="busy">
+                <option v-for="n in [7, 30, 60]" :key="n" :value="n">최근 {{ n }}일</option>
+                <option :value="0">전체 기간</option>
+                <option :value="-1">연도·월별</option>
+              </select>
+              <template v-if="days === -1">
+                <select aria-label="조회 연도" v-model="year" @change="changeYear" :disabled="busy">
+                  <option v-for="n in currentYear - firstYear + 1" :key="n" :value="currentYear - n + 1">{{ currentYear - n + 1 }}년</option>
+                </select>
+                <select aria-label="조회 월" v-model="month" @change="load()" :disabled="busy">
+                  <option :value="0">연간 전체</option>
+                  <option v-for="n in year === currentYear ? currentMonth : 12" :key="n" :value="n">{{ n }}월</option>
+                </select>
+              </template>
+            </div>
           </div>
           <p role="alert" v-if="error">{{ error }}</p>
           <p v-if="busy">불러오는 중…</p>
           <template v-if="!tab && stats">
+            <p>{{ stats.start }} ~ {{ stats.end }} · 한국 시간 기준</p>
             <div class="cards">
               <article class="box" v-for="[title, val, icon] in cards">
                 <component :is="icon" />
@@ -609,7 +650,9 @@ auth.onAuthStateChange((event) => {
               </article>
             </div>
             <article v-if="stats.growth" class="box growth">
-              <h2><TrendingUp />성장 분석 <small>최근 {{ days }}일 · 한국 시간</small></h2>
+              <h2><TrendingUp />성장 분석</h2>
+              <p v-if="stats.browserStart > stats.end">비회원 방문·가입 전환 기록은 37일간 보관되어 이 기간에는 조회할 수 없어요.</p>
+              <p v-else-if="stats.browserStart > stats.start">비회원 방문·가입 전환은 보관 기간에 따라 {{ stats.browserStart }}부터 {{ stats.end }}까지만 집계해요.</p>
               <div class="metric-group" v-for="group in growthGroups" :key="group.title">
                 <h3>{{ group.title }}</h3>
                 <dl>
@@ -623,7 +666,7 @@ auth.onAuthStateChange((event) => {
             </article>
             <div class="grid">
               <div class="box">
-                <h2><TrendingUp />기도 시간 추이</h2>
+                <h2><TrendingUp />회원 기도 시간 · {{ days === 0 || (days === -1 && !month) ? "월별" : "일별" }}</h2>
                 <svg viewBox="0 0 600 210" width="100%">
                   <defs>
                     <linearGradient id="fade" x2="0" y2="1">
@@ -663,13 +706,13 @@ auth.onAuthStateChange((event) => {
                       <title>{{ d.date }} · {{ duration(d.seconds) }}</title>
                     </circle>
                     <text
-                      v-if="days === 7 || i % 5 === 0"
+                      v-if="i % Math.ceil(points.length / 7) === 0"
                       :x="Math.min(548, d.x)"
                       y="201"
                       fill="currentColor"
                       font-size="19"
                     >
-                      {{ d.date.slice(5).replace("-", ".") }}
+                      {{ d.date.slice(-5).replace("-", ".") }}
                     </text>
                   </g>
                 </svg>
@@ -681,8 +724,8 @@ auth.onAuthStateChange((event) => {
                 >
               </div>
               <div class="box hill">
-                <h2>공개 기도제목</h2>
-                <b>{{ stats.topics }}건</b
+                <h2>기간 내 공개 기도제목</h2>
+                <b>{{ stats.periodTopics }}건</b
                 ><button class="green" @click="load(2)">목록 보기 →</button>
               </div>
             </div>
@@ -903,7 +946,7 @@ auth.onAuthStateChange((event) => {
               <h2>
                 {{
                   [
-                    "최근 가입 회원",
+                    "기간 내 최근 가입 회원",
                     "회원 목록",
                     "공개 기도제목",
                     "전체 모임",

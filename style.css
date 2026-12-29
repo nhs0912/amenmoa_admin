@@ -624,3 +624,15 @@ code {
 @media (max-width: 900px) {
   .member-state { flex-direction: row; flex-wrap: wrap; align-items: center; }
 }
+
+.dashboard-heading { flex-wrap: wrap; }
+.date-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 540px) {
+  .date-controls { width: 100%; }
+  .date-controls select { flex: 1; padding: 10px 5px; }
+}
