@@ -173,7 +173,7 @@ type Row = {
   dateText: string | null;
 };
 const reportFilters = {
-  all: "전체", pending: "검토 대기", hidden: "숨김", resolved: "처리 완료", reporters: "신고자별",
+  all: "기도문 전체", pending: "검토 대기", hidden: "숨김", resolved: "처리 완료", reporters: "기도문 신고자별", members: "사용자 신고",
 };
 type Report = {
   id: string;
@@ -189,6 +189,28 @@ type Reporter = Row & { total: number; cleared: number; lastReport: string; nick
 const reportFilter = ref<keyof typeof reportFilters>("all");
 const reports = ref<Report[]>([]);
 const reporters = ref<Reporter[]>([]);
+const reasons = {
+  SPAM: "스팸·광고", HARASSMENT: "괴롭힘·혐오 표현", IMPERSONATION: "사칭",
+  INAPPROPRIATE: "부적절한 콘텐츠", OTHER: "기타",
+};
+type MemberReport = Row & {
+  reportId: string; reportedAt: string; reason: keyof typeof reasons; openCount: number; pending: number;
+};
+const memberReports = ref<MemberReport[]>([]);
+async function reviewMember(item: MemberReport) {
+  if (busy.value || !confirm(`@${item.label}에 대한 신고 #${item.reportId} 검토를 완료할까요? 회원 상태는 변경되지 않습니다.`)) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await api(`member-reports/${item.reportId}/review`, {});
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "신고 처리 실패";
+    return;
+  } finally {
+    busy.value = false;
+  }
+  if (signed.value) await load(8, page.value);
+}
 async function review(item: Report, hide: boolean) {
   const effect = hide
     ? "제목과 내용을 가리고 외부 공유 링크를 만료합니다."
@@ -376,6 +398,7 @@ window.addEventListener("popstate", restoreView);
 function clear() {
   reports.value = [];
   reporters.value = [];
+  memberReports.value = [];
   security.value = undefined;
   views.length = 0;
   position.value = -1;
@@ -443,6 +466,9 @@ async function changeStatus(row: Row, event: Event) {
   try {
     await api(`users/${row.id}/status`, { previous, status: next });
     row.status = next;
+    for (const report of memberReports.value) {
+      if (report.id === row.id) report.status = next;
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : "회원 상태를 변경하지 못했어요.";
   } finally {
@@ -473,9 +499,11 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     security.value = undefined;
     reports.value = [];
     reporters.value = [];
+    memberReports.value = [];
     if (i === 8) {
       const data = await api(`reports?filter=${reportFilter.value}&page=${p}`);
-      if (reportFilter.value === "reporters") {
+      if (reportFilter.value === "members") memberReports.value = data;
+      else if (reportFilter.value === "reporters") {
         reporters.value = data.map((r: Reporter) => ({...r, label: r.nickname, detail: r.role}));
       } else reports.value = data;
       return;
@@ -787,7 +815,27 @@ auth.onAuthStateChange((event) => {
               <button v-for="(label, key) in reportFilters" :key="key" :aria-pressed="reportFilter === key"
                 :disabled="busy" @click="reportFilter = key; load(8)">{{ label }}</button>
             </div>
-            <template v-if="reportFilter === 'reporters'">
+            <template v-if="reportFilter === 'members'">
+              <p>접수된 사용자 신고를 검토 대기 순으로 표시합니다. 검토 완료와 계정 상태 변경은 별도로 처리됩니다.</p>
+              <article v-for="r in memberReports.slice(0,20)" :key="r.reportId">
+                <div class="report-copy">
+                  <span :class="r.pending ? 'pending' : 'resolved'">{{ r.pending ? '검토 대기' : '처리 완료' }}</span>
+                  <b>@{{ r.label }} · {{ reasons[r.reason] || "기타" }}</b>
+                  <small>회원 #{{ r.id }} · 이 회원의 미처리 신고 {{ r.openCount }}건</small>
+                  <small>신고 #{{ r.reportId }} · {{ r.reportedAt }} KST</small>
+                </div>
+                <div class="report-actions">
+                  <div class="member-state">
+                    <select v-if="r.status" :value="r.status" :data-state="r.status" :aria-label="`@${r.label} 회원 상태`"
+                      :disabled="busy || r.detail === 'ADMIN'" @change="changeStatus(r, $event)">
+                      <option v-for="(label, state) in statuses" :key="state" :value="state">{{ label }}</option>
+                    </select>
+                  </div>
+                  <button v-if="r.pending" class="green" :disabled="busy" @click="reviewMember(r)">검토 완료</button>
+                </div>
+              </article>
+            </template>
+            <template v-else-if="reportFilter === 'reporters'">
               <p>신고한 글 수와 검토 후 공개를 유지하거나 복구한 건수입니다. 신고 횟수만으로 악성 여부를 판단하지 마세요.</p>
               <article v-for="r in reporters.slice(0,20)" :key="r.id">
                 <div><b>@{{ r.label }}</b> · 신고 {{ r.total }}건 · 공개 유지·복구 {{ r.cleared }}건
@@ -818,10 +866,10 @@ auth.onAuthStateChange((event) => {
                 </div>
               </article>
             </template>
-            <p v-if="!error && !busy && !reports.length && !reporters.length">해당하는 신고가 없습니다.</p>
+            <p v-if="!error && !busy && !reports.length && !reporters.length && !memberReports.length">해당하는 신고가 없습니다.</p>
             <div class="line">
               <button :disabled="busy || !page" @click="load(8,page-1)">이전</button>{{ page + 1 }}
-              <button :disabled="busy || Math.max(reports.length,reporters.length)<=20" @click="load(8,page+1)">다음</button>
+              <button :disabled="busy || Math.max(reports.length,reporters.length,memberReports.length)<=20" @click="load(8,page+1)">다음</button>
             </div>
           </div>
           <div v-else-if="tab === 7" class="security">
