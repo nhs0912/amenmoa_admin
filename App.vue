@@ -456,7 +456,10 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
       currentYear.value = Number(data.today.slice(0, 4));
       currentMonth.value = Number(data.today.slice(5, 7));
       firstYear.value = data.firstYear;
-      if (days.value !== -1) year.value = currentYear.value;
+      if (days.value !== -1) {
+        year.value = currentYear.value;
+        month.value = 0;
+      }
       stats.value = data;
       rows.value = data.recentMembers;
     } else rows.value = await api(
