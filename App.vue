@@ -21,6 +21,7 @@ import {
   Trophy,
   Activity,
   ShieldCheck,
+  Flag,
 } from "lucide-vue-next";
 const auth = createClient(
   "https://ekbrttaugdjbbwowtigp.supabase.co",
@@ -36,6 +37,7 @@ const tabs = [
   { key: "rankings", name: "기도 랭킹", icon: Trophy },
   { key: "errors", name: "오류 로그", icon: Activity },
   { key: "security", name: "보안 관리", icon: ShieldCheck },
+  { key: "reports", name: "신고 관리", icon: Flag },
 ] as const;
 type Device = {
   id: string;
@@ -170,6 +172,40 @@ type Row = {
   detail: string | number;
   dateText: string | null;
 };
+const reportFilters = {
+  all: "전체", pending: "검토 대기", hidden: "숨김", resolved: "처리 완료", reporters: "신고자별",
+};
+type Report = {
+  id: string;
+  version: number;
+  title: string | null;
+  body: string | null;
+  total: number;
+  pending: number;
+  lastReport: string;
+  state: "pending" | "hidden" | "resolved";
+};
+type Reporter = Row & { total: number; cleared: number; lastReport: string; nickname: string; role: string };
+const reportFilter = ref<keyof typeof reportFilters>("all");
+const reports = ref<Report[]>([]);
+const reporters = ref<Reporter[]>([]);
+async function review(item: Report, hide: boolean) {
+  const effect = hide
+    ? "제목과 내용을 가리고 외부 공유 링크를 만료합니다."
+    : "기존 신고를 처리 완료로 기록하고 원래 공개 범위에 따라 글을 표시합니다. 만료된 공유 링크는 복구되지 않습니다.";
+  if (busy.value || !confirm(`기도문 #${item.id}을 처리할까요?\n\n${effect}`)) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await api(`reports/${item.id}/review`, {version: item.version, hide});
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "신고 처리 실패";
+    return;
+  } finally {
+    busy.value = false;
+  }
+  if (signed.value) await load(8, reports.value.length === 1 && page.value ? page.value - 1 : page.value);
+}
 type Stats = {
   firstYear: number;
   today: string;
@@ -289,6 +325,7 @@ function snapshot() {
     tab: tab.value,
     page: page.value,
     query: query.value,
+    reportFilter: reportFilter.value,
     days: days.value, year: year.value, month: month.value,
     period: period.value,
     metric: metric.value,
@@ -325,6 +362,7 @@ function restoreView() {
   dialog.value?.close();
   target.value = undefined;
   position.value = index;
+  reportFilter.value = view.reportFilter;
   days.value = view.days;
   year.value = view.year;
   month.value = view.month;
@@ -336,6 +374,8 @@ function restoreView() {
 }
 window.addEventListener("popstate", restoreView);
 function clear() {
+  reports.value = [];
+  reporters.value = [];
   security.value = undefined;
   views.length = 0;
   position.value = -1;
@@ -431,6 +471,15 @@ async function load(i = tab.value, p = 0, remove = false, restoring = false) {
     activity.value = undefined;
     rankings.value = [];
     security.value = undefined;
+    reports.value = [];
+    reporters.value = [];
+    if (i === 8) {
+      const data = await api(`reports?filter=${reportFilter.value}&page=${p}`);
+      if (reportFilter.value === "reporters") {
+        reporters.value = data.map((r: Reporter) => ({...r, label: r.nickname, detail: r.role}));
+      } else reports.value = data;
+      return;
+    }
     if (i === 7) {
       security.value = await api("security");
       return;
@@ -733,7 +782,49 @@ auth.onAuthStateChange((event) => {
               </div>
             </div>
           </template>
-          <div v-if="tab === 7" class="security">
+          <div v-if="tab === 8" class="box moderation">
+            <div class="report-tabs">
+              <button v-for="(label, key) in reportFilters" :key="key" :aria-pressed="reportFilter === key"
+                :disabled="busy" @click="reportFilter = key; load(8)">{{ label }}</button>
+            </div>
+            <template v-if="reportFilter === 'reporters'">
+              <p>신고한 글 수와 검토 후 공개를 유지하거나 복구한 건수입니다. 신고 횟수만으로 악성 여부를 판단하지 마세요.</p>
+              <article v-for="r in reporters.slice(0,20)" :key="r.id">
+                <div><b>@{{ r.label }}</b> · 신고 {{ r.total }}건 · 공개 유지·복구 {{ r.cleared }}건
+                  <small>최근 신고 {{ r.lastReport }} KST</small></div>
+                <div class="member-state">
+                  <select v-if="r.status" :value="r.status" :data-state="r.status" :aria-label="`@${r.label} 회원 상태`"
+                    :disabled="busy || r.role === 'ADMIN'" @change="changeStatus(r, $event)">
+                    <option v-for="(label, state) in statuses" :key="state" :value="state">{{ label }}</option>
+                  </select>
+                </div>
+              </article>
+            </template>
+            <template v-else>
+              <p>서로 다른 11명의 미처리 신고가 쌓이면 기도문이 자동으로 숨겨집니다. 전체 공개 글만 내용을 확인할 수 있습니다.</p>
+              <article v-for="r in reports.slice(0,20)" :key="r.id">
+                <div class="report-copy">
+                  <span :class="r.state">{{ reportFilters[r.state] }}</span>
+                  <b>신고 {{ r.total }}건 · 미처리 {{ r.pending }}건</b>
+                  <small>기도문 #{{ r.id }} · 최근 신고 {{ r.lastReport }} KST</small>
+                  <details v-if="r.title"><summary>{{ r.title }}</summary><p>{{ r.body || '본문 없음' }}</p></details>
+                  <small v-else>공개 범위에 따라 내용이 보호됩니다.</small>
+                </div>
+                <div class="report-actions">
+                  <button v-if="r.state !== 'hidden'" :disabled="busy" @click="review(r,true)">숨기기</button>
+                  <button v-if="r.state !== 'resolved'" class="green" :disabled="busy" @click="review(r,false)">
+                    {{ r.state === 'hidden' ? '복구하기' : '공개 유지' }}
+                  </button>
+                </div>
+              </article>
+            </template>
+            <p v-if="!error && !busy && !reports.length && !reporters.length">해당하는 신고가 없습니다.</p>
+            <div class="line">
+              <button :disabled="busy || !page" @click="load(8,page-1)">이전</button>{{ page + 1 }}
+              <button :disabled="busy || Math.max(reports.length,reporters.length)<=20" @click="load(8,page+1)">다음</button>
+            </div>
+          </div>
+          <div v-else-if="tab === 7" class="security">
             <template v-if="security">
               <section class="box">
                 <h2>접속 현황</h2>

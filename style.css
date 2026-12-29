@@ -636,3 +636,15 @@ code {
   .date-controls { width: 100%; }
   .date-controls select { flex: 1; padding: 10px 5px; }
 }
+
+.report-tabs, .report-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.report-tabs button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.moderation article { padding:20px 0; border-top:1px solid var(--border); flex-wrap:wrap; justify-content:space-between; overflow-wrap:anywhere; }
+.report-copy { flex:1 1 300px; min-width:0; }
+.report-copy span { display:inline-block; font-size:.86rem; padding:4px 10px; border-radius:20px; background:var(--soft); margin-right:10px; }
+.report-copy .hidden { background:#ffe6dd; color:#823923; }
+.report-copy .pending { background:#fff1c5; color:#674300; }
+.moderation small { display:block; margin-top:6px; color:var(--muted); }
+.moderation summary { cursor:pointer; margin-top:12px; font-weight:600; }
+.moderation details p { white-space:pre-wrap; }
+.report-actions { margin-left:auto; }
